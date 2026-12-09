@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     name: Pure Swiftgram
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     defaults:
       run:
