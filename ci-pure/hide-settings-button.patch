@@ -1,0 +1,84 @@
+diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
+index d5c7ce38..c08707dc 100644
+--- a/submodules/ChatListUI/Sources/ChatListController.swift
++++ b/submodules/ChatListUI/Sources/ChatListController.swift
+@@ -150,6 +150,10 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController
+     
+     private var didAppear = false
+     private var dismissSearchOnDisappear = false
++
++    // MARK: Swiftgram — Hidden Settings entry: taps on the "Chats" title while the tab bar is hidden.
++    private var settingsTitleTapCount = 0
++    private var settingsTitleTapLastTime: TimeInterval = 0
+     public var onDidAppear: (() -> Void)?
+     public var interceptPeerSelection: ((EnginePeer.Id, Int64?, EngineMessage.Id?) -> Bool)?
+     /// Hosted by the chat side list: compact inline rows, an "All Messages" row, a rounded highlight.
+@@ -3315,6 +3319,14 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController
+                 }
+                 
+                 guard let peer else {
++                    // MARK: Swiftgram — Hidden Settings entry: with the tab bar hidden the "..." button is gone,
++                    // so tapping the "Chats" title counts toward opening Settings (10th tap opens it). Earlier
++                    // taps do nothing here and don't scroll to stories.
++                    if SGSimpleSettings.shared.hideTabBar {
++                        self.chatListTitleTappedForSettings()
++                        return
++                    }
++                    //
+                     self.chatListDisplayNode.scrollToStories(animated: true)
+                     return
+                 }
+@@ -7547,27 +7559,10 @@ private final class ChatListLocationContext {
+                     self.storyButton = nil
+                 }
+                 
+-                // MARK: Swiftgram
+-                if SGSimpleSettings.shared.hideTabBar {
+-                    self.settingsButton = NavigationBarComponent.Button(id: "settings",
+-                        content: .more,
+-                        action: { [weak self] _ in
+-                            self?.parentController?.settingsPressed()
+-                        },
+-                        contextAction: { [weak self] sourceView, gesture in
+-                            guard let self else {
+-                                return
+-                            }
+-                            if let rootController = self.context.sharedContext.mainWindow?.viewController as? TelegramRootControllerInterface {
+-                                if let accountSettingsController = rootController.accountSettingsController {
+-                                    accountSettingsController.tabBarItemContextActionRawUIView(sourceView: sourceView, gesture: gesture)
+-                                }
+-                            }
+-                        }
+-                    )
+-                } else {
+-                    self.settingsButton = nil
+-                }
++                // MARK: Swiftgram — The "..." settings button is hidden. With the tab bar hidden, Settings is
++                // opened by tapping the "Chats" title 10 times instead (see chatListTitleTappedForSettings(),
++                // reached from storyPeerAction when the collapsed title is tapped).
++                self.settingsButton = nil
+                 //
+                 
+             } else {
+@@ -7984,5 +7979,21 @@ extension ChatListControllerImpl {
+             }
+         }
+     }
++
++    /// Counts taps on the "Chats" title while the tab bar is hidden; the 10th tap within a short
++    /// sequence opens Settings (the hidden entry that replaces the "..." button). A pause of more
++    /// than 2 seconds restarts the count.
++    fileprivate func chatListTitleTappedForSettings() {
++        let now = Date().timeIntervalSince1970
++        if now - self.settingsTitleTapLastTime > 2.0 {
++            self.settingsTitleTapCount = 0
++        }
++        self.settingsTitleTapLastTime = now
++        self.settingsTitleTapCount += 1
++        if self.settingsTitleTapCount >= 10 {
++            self.settingsTitleTapCount = 0
++            self.settingsPressed()
++        }
++    }
+ }
+ //
