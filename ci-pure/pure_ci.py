@@ -171,7 +171,11 @@ def build(source, output, env):
         sys.path.insert(0, str(source / 'build-system/Make'))
         from BazelLocation import locate_bazel, calculate_sha256
         os.chdir(source)
-        bazel = Path(locate_bazel(str(source), None, None))
+        # Make.py resolves the bazel binary by searching PATH, which never
+        # matches a relative path (run #3: 'Could not resolve
+        # build-input/bazel-9.2.0-darwin-arm64 to a valid executable file').
+        # Pass an absolute path so its PATH lookup resolves to the file.
+        bazel = Path(locate_bazel(str(source), None, None)).resolve()
         expected_version, expected_hash = versions['bazel'].split(':', 1)
         if calculate_sha256(str(bazel)) != expected_hash:
             raise ValueError('Downloaded Bazel does not match versions.json SHA256')
