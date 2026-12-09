@@ -35,6 +35,19 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Apply local source patches
+        run: |
+          set -euo pipefail
+          # Patches in ci-pure/*.patch modify the upstream sources in place
+          # (e.g. hide the "..." settings button, 10-tap title entry).
+          # They apply to the pristine checkout, before project generation.
+          shopt -s nullglob
+          for patch in ci-pure/*.patch; do
+            echo "Applying $patch"
+            git apply --verbose "$patch"
+          done
+          git status --short
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
