@@ -51,6 +51,11 @@ jobs:
             exit 1
           fi
           sudo xcode-select --switch "$DEVELOPER_DIR"
+          # Shell variables do NOT carry over to the next step: persist the
+          # selected Xcode path so later steps (Free disk space, Metal
+          # toolchain) can see it. Without this, the next step sees an
+          # empty DEVELOPER_DIR and its cleanup deletes every Xcode.
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           df -h .
@@ -59,12 +64,28 @@ jobs:
         run: |
           set -uo pipefail
           df -h /
-          KEEP="$(cd "${DEVELOPER_DIR%/Contents/Developer}" && pwd -P)"
-          for app in /Applications/Xcode*.app; do
-            if [[ ! -L "$app" && "$(cd "$app" && pwd -P)" != "$KEEP" ]]; then
-              sudo rm -rf "$app" &
-            fi
-          done
+          # Recompute the Xcode to keep from versions.json in this step's own
+          # shell; do NOT trust DEVELOPER_DIR from the previous step.
+          XCODE_VERSION="$(python -c 'import json; print(json.load(open("versions.json"))["xcode"])')"
+          KEEP="/Applications/Xcode_${XCODE_VERSION}.app"
+          # Guard: if the path to keep cannot be determined or does not
+          # exist, delete NO Xcode at all. An empty KEEP used to match
+          # every Xcode app and wipe them all (run #2 failure).
+          if [[ -z "$KEEP" || ! -d "$KEEP" ]]; then
+            echo "::warning::Could not determine Xcode to keep (KEEP='$KEEP'); skipping all Xcode deletion."
+          else
+            for app in /Applications/Xcode*.app; do
+              if [[ ! -L "$app" && "$(cd "$app" && pwd -P)" != "$(cd "$KEEP" && pwd -P)" ]]; then
+                sudo rm -rf "$app" &
+              fi
+            done
+            wait || true
+            # Re-assert the selection after cleanup, then fail fast here
+            # (with a clear error) if Xcode is gone, instead of failing
+            # later in the Metal toolchain step.
+            sudo xcode-select --switch "$KEEP/Contents/Developer"
+            xcodebuild -version
+          fi
           xcrun simctl shutdown all 2>/dev/null || true
           xcrun simctl delete all 2>/dev/null || true
           sudo rm -rf ~/Library/Android /usr/local/share/dotnet ~/.dotnet ~/Library/Developer/CoreSimulator/Caches &
@@ -74,6 +95,13 @@ jobs:
       - name: Install the Metal toolchain
         run: |
           set -euo pipefail
+          # Belt and braces: re-assert the selected Xcode (persisted via
+          # GITHUB_ENV) in case anything reset xcode-select since the
+          # Select step, then fail fast with a clear error if it is gone.
+          if [[ -n "${DEVELOPER_DIR:-}" && -d "$DEVELOPER_DIR" ]]; then
+            sudo xcode-select --switch "$DEVELOPER_DIR"
+          fi
+          xcodebuild -version
           if ! xcrun metal --version >/dev/null 2>&1; then
             xcodebuild -downloadComponent MetalToolchain
           fi
